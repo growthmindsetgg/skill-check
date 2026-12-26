@@ -36,7 +36,7 @@ claude mcp add --transport http --scope user verishell https://verishell.dev/mcp
 Tells your agent to ask before it installs any skill, and what to do with each answer.
 
 ```sh
-npx skills add growthmindsetgg/skill-check@FULL_40_CHARACTER_COMMIT --skill check-before-you-install
+npx skills add growthmindsetgg/skill-check@b8dd96a7d6b2a8d98f29e5a77aca01a4c1ae3d7a --skill check-before-you-install
 ```
 
 ## Claude Code hook
@@ -49,7 +49,7 @@ npx skills add growthmindsetgg/skill-check@FULL_40_CHARACTER_COMMIT --skill chec
 
 ```sh
 mkdir -p ~/.claude/hooks
-curl -fsSL -o ~/.claude/hooks/verishell-check.mjs https://raw.githubusercontent.com/growthmindsetgg/skill-check/FULL_40_CHARACTER_COMMIT/claude-code-hook/verishell-check.mjs
+curl -fsSL -o ~/.claude/hooks/verishell-check.mjs https://raw.githubusercontent.com/growthmindsetgg/skill-check/b8dd96a7d6b2a8d98f29e5a77aca01a4c1ae3d7a/claude-code-hook/verishell-check.mjs
 ```
 
 Then add it to `~/.claude/settings.json`:
@@ -75,7 +75,7 @@ Checks the GitHub skills in `skills-lock.json` and writes a table to the job sum
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-- uses: growthmindsetgg/skill-check@FULL_40_CHARACTER_COMMIT
+- uses: growthmindsetgg/skill-check@b8dd96a7d6b2a8d98f29e5a77aca01a4c1ae3d7a
   with:
     fail-on: FAIL,WARN
 ```
