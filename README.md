@@ -45,7 +45,8 @@ npx skills add growthmindsetgg/skill-check@b8dd96a7d6b2a8d98f29e5a77aca01a4c1ae3
 
 - **`FAIL`** blocks the command.
 - **`PASS`** lets it run when the command names the folder and the scanned commit. If the skill can run shell commands without asking, the hook asks you first.
-- **Any other answer** asks you first, and so does a command that gives a skill's name and no folder.
+- **Any other answer** asks you first.
+- **A skill's name with no folder** asks you even when the folder called that has a `PASS`, because a name can belong to another folder. The hook shows that folder's own result, and any other `FAIL` in the repository. If the folder called that is a `FAIL`, it blocks the command.
 
 ```sh
 mkdir -p ~/.claude/hooks
@@ -71,7 +72,7 @@ A skill installed any other way isn't checked. The hook reads commands of up to 
 
 ## GitHub Action
 
-Checks the GitHub skills in `skills-lock.json` and writes a table to the job summary. `FAIL` always fails the job, and so does no answer from Verishell.
+Checks the GitHub skills in `skills-lock.json` and writes a table to the job summary. Each skill gets one row under its own name. `FAIL` always fails the job, and so does no answer or an incomplete one.
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +80,8 @@ Checks the GitHub skills in `skills-lock.json` and writes a table to the job sum
   with:
     fail-on: FAIL,WARN
 ```
+
+Add `UNKNOWN` to `fail-on` to also fail on skills shown as `NOT CHECKED` (no answer of their own, or a commit or address that can't be read in full) or `NOT SENT` (not from GitHub).
 
 It takes up to 50 skills and 8,192 bytes per run, and fails the job when the list is longer.
 
@@ -90,6 +93,6 @@ Never a skill's files, and nothing else from your machine.
 | --- | --- |
 | Skill | The repository, folder and commit of the skill you're about to install. When you ask it to re-check what you have: `source`, `sourceType`, `skillPath` and `commit` of the GitHub entries in `skills-lock.json`, leaving out repositories it knows are private |
 | Hook | The repository, folder and commit named in the install line, private repositories included. For a skill's name with no folder, it reads the repository's public verdict file and looks up the folder on your machine |
-| Action | `source`, `sourceType`, `skillPath` and `commit` of every GitHub entry in `skills-lock.json`, private repositories included. Entries from other places stay in your job |
+| Action | `source`, `sourceType`, `skillPath` and `commit` of every GitHub entry in `skills-lock.json`, private repositories included. The repository goes as `owner/name`, never the address, so sign-in details in one stay in your job. So do entries from other places |
 
 Verishell counts each check as a visit and records the time, the skill or the words you asked about, your client's name (User-Agent), country and network. It stores no IP address, and for the Action's list no repository, folder or commit. More: https://verishell.dev/agents/#register

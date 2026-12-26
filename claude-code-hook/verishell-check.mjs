@@ -5,6 +5,10 @@
 //   PASS, when the command names the folder and the scanned commit
 //                             nothing happens (the normal permission flow runs). A PASS whose answer says to ask your
 //                             user (the skill can run shell commands without asking) asks you;
+//   a skill's name with no folder
+//                             asks you, even when the folder called that has a PASS: a name can belong to another
+//                             folder, so no verdict covers it. The reason shows that folder's own result, and any other
+//                             FAIL in the repository. If the folder called that is a FAIL, the command is blocked;
 //   anything else             Claude Code asks you first, with Verishell's answer.
 // If Verishell doesn't answer within 5 seconds, that skill isn't checked: on its own, the command runs. An answer about
 // another skill in the same command still counts, so a FAIL always blocks.
@@ -40,8 +44,12 @@ const WAIT_MS = 5000;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 const FOLDER = /^[^\u0000-\u001f\u007f]{1,300}$/;
+// A repository's owner chooses its folder names, and Claude reads a deny reason: only plain ones are printed.
+// An empty path is a skill at the top of its repository.
+const shown = (path) => (path === "" ? "the repository's top folder" : /^[A-Za-z0-9._\/-]{1,200}$/.test(path) ? path : "(a folder whose name isn't plain text)");
 // owner/repo, or its github.com or git@github.com address, with /tree/<ref>/<folder> and @<ref> or #<ref> if given.
-const SOURCE = /^(https?:\/\/(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])?([A-Za-z0-9][A-Za-z0-9_-]{0,99})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/([^#?]+?))?)?\/?(?:([@#])([^]+))?$/;
+// Sign-in details in an address are matched and left behind.
+const SOURCE = /^(https?:\/\/(?:[^\s/@]*@)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])?([A-Za-z0-9][A-Za-z0-9_-]{0,99})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/([^#?]+?))?)?\/?(?:([@#])([^]+))?$/;
 
 /** A command's words, quotes removed. */
 const words = (s) => Array.from(s.matchAll(/'([^']*)'|"([^"]*)"|[^\s'"]+/g), (m) => m[1] ?? m[2] ?? m[0]);
@@ -147,8 +155,8 @@ export function combine(installs, answers, unchecked = 0) {
   const lines = [];
   installs.forEach((item, i) => {
     const a = answers[i], d = decide(a, item);
-    const what = item.repo + (item.path ? " " + item.path : item.skill ? " (skill " + item.skill + ")" : "") + (item.commit ? " @ " + item.commit.slice(0, 7) : "");
-    if (a && typeof a.verdict === "string") lines.push(`Verishell: ${what}: ${a.verdict}. ${String(a.meaning || a.message || "").slice(0, 1500)}${item.skill && item.path ? ` The command gives a name, not a folder: this answer is for ${item.path}.` : ""}${pinNote(item, a)}`);
+    const what = item.repo + (item.path ? " " + shown(item.path) : item.skill ? " (skill " + item.skill + ")" : "") + (item.commit ? " @ " + item.commit.slice(0, 7) : "");
+    if (a && typeof a.verdict === "string") lines.push(`Verishell: ${what}: ${a.verdict}. ${String(a.meaning || a.message || "").slice(0, 5000)}${pinNote(item, a)}`);
     else lines.push(`Verishell: ${what}: no answer, so it isn't checked.`);
     if (d === "deny" || (d === "ask" && worst !== "deny")) worst = d;
   });
@@ -157,24 +165,43 @@ export function combine(installs, answers, unchecked = 0) {
 }
 
 /**
- * Verishell's answer for one install, or null. For a skill's name with no folder it reads the repository's verdict file:
- * one folder with that name sets item.path; several give the scan result of each, and a FAIL among them counts as FAIL.
- * Without that file (none for the repository, or no answer) the question is about the repository alone, which asks.
+ * What to say about a skill named without its folder, from the repository's verdict file: { verdict: "FAIL" or
+ * "AMBIGUOUS", meaning }, or null when the file has nothing on that name. The skills CLI matches the name in SKILL.md,
+ * which the file doesn't carry, so a folder called that is shown with its own result and never as the install's answer.
+ * own is Verishell's answer for that folder at the command's commit, when there is exactly one.
  */
+export function named(item, folders, own = null) {
+  const called = (f) => f.path.split("/").pop().toLowerCase() === item.skill.toLowerCase();
+  const same = folders.filter(called).map((f) => (own ? { ...own, path: f.path } : f)).sort((a, b) => (b.verdict === "FAIL") - (a.verdict === "FAIL"));
+  const failed = folders.filter((f) => f.verdict === "FAIL" && !called(f));
+  if (!same.length && !failed.length) return null;
+  const blocked = same.some((f) => f.verdict === "FAIL");
+  const said = [blocked ? "A folder called that is a FAIL, so this command is blocked. Don't install it another way: tell your user." : "This command gives a skill's name, not its folder, so no verdict covers it."];
+  if (failed.length) said.push(`This repository has a FAIL in ${failed.slice(0, 3).map((f) => shown(f.path)).join(", ")}.`);
+  if (same.length > 1) said.push(`${same.length} folders here are called that${same.length > 4 ? "; four of them follow" : ""}.`);
+  for (const f of same.slice(0, 4)) said.push(`The folder ${shown(f.path)} has its own result: ${f.verdict}. ${String(f.meaning || "").slice(0, 600)}${own ? pinNote(item, own) : ""}`);
+  if (!blocked) said.push("A skill's name can differ from its folder's: look for the name in SKILL.md, then name that folder.");
+  return { verdict: blocked ? "FAIL" : "AMBIGUOUS", meaning: said.join(" ") };
+}
+
+/** Verishell's answer for one install, or null. A name with no verdict file, or with nothing in it, asks about the repository alone. */
 async function check(item) {
   const signal = AbortSignal.timeout(WAIT_MS); // for the whole question, both requests included
   const get = (path) => fetch(API + path, { headers: { "user-agent": "verishell-claude-code-hook/1", accept: "application/json" }, signal });
+  const ask = async (path) => {
+    const q = new URLSearchParams({ repo: item.repo, ...(path ? { path } : {}), ...(item.commit ? { commit: item.commit } : {}) });
+    const res = await get(`/api/v1/check?${q}`);
+    return res.ok || res.status === 404 ? res.json() : null;
+  };
   if (item.skill) {
     const file = await get(`/v1/verdicts/${item.repo.toLowerCase()}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const same = (file && Array.isArray(file.folders) ? file.folders : []).filter((f) => f && typeof f.path === "string" && FOLDER.test(f.path) && f.path.split("/").pop().toLowerCase() === item.skill.toLowerCase());
-    if (same.length === 1) item.path = same[0].path;
-    if (same.length > 1) return { verdict: same.some((f) => f.verdict === "FAIL") ? "FAIL" : "AMBIGUOUS", meaning: `${same.length} folders in this repository have that name, and the command doesn't say which. ` + same.slice(0, 4).map((f) => `${f.path}: ${f.verdict}. ${f.meaning}`).join(" ") };
+    const folders = (file && Array.isArray(file.folders) ? file.folders : []).filter((f) => f && typeof f.path === "string");
+    const same = folders.filter((f) => f.path.split("/").pop().toLowerCase() === item.skill.toLowerCase());
+    const own = same.length === 1 ? await ask(same[0].path).catch(() => null) : null;
+    const said = named(item, folders, own && typeof own.verdict === "string" ? own : null);
+    if (said) return said;
   }
-  const q = new URLSearchParams({ repo: item.repo });
-  if (item.path) q.set("path", item.path);
-  if (item.commit) q.set("commit", item.commit);
-  const res = await get(`/api/v1/check?${q}`);
-  return res.ok || res.status === 404 ? res.json() : null;
+  return ask(item.path);
 }
 
 async function main() {
