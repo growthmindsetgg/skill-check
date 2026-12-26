@@ -1,0 +1,25 @@
+name: Verishell skill check
+description: Checks every agent skill in skills-lock.json against Verishell's scans before it ships, and fails on a blocked skill.
+author: Verishell
+branding:
+  icon: shield
+  color: green
+inputs:
+  lockfile:
+    description: Path to the skills lock file (vercel-labs/skills format, version 2).
+    default: skills-lock.json
+  fail-on:
+    description: Comma-separated verdicts that fail the job. FAIL always does. Add WARN, NOT_LISTED or UNKNOWN to be stricter. UNKNOWN also fails skills that got no answer or don't come from GitHub.
+    default: FAIL
+  api:
+    description: Verishell's address.
+    default: https://verishell.dev
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERISHELL_LOCKFILE: ${{ inputs.lockfile }}
+        VERISHELL_FAIL_ON: ${{ inputs.fail-on }}
+        VERISHELL_API: ${{ inputs.api }}
+      run: node "$GITHUB_ACTION_PATH/check.mjs"
